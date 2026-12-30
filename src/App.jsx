@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { THEMES, THEME_LIST } from './themes.js';
 import { SAMPLES } from './samples.js';
+import { ASCII_SAMPLES } from './asciiSamples.js';
+import { renderAsciiWireframeSvg } from './utils/asciiWireframe.js';
 import {
   copyDiagramImage,
   downloadDiagramPng,
@@ -32,8 +34,14 @@ function slugifyFilename(title, fallback = 'diagram') {
 }
 
 export default function App() {
-  const [code, setCode] = useState(SAMPLES[0].code);
-  const [title, setTitle] = useState(SAMPLES[0].title);
+  const [mode, setMode] = useState('mermaid'); // 'mermaid' | 'ascii'
+
+  const [mermaidCode, setMermaidCode] = useState(SAMPLES[0].code);
+  const [mermaidTitle, setMermaidTitle] = useState(SAMPLES[0].title);
+
+  const [asciiCode, setAsciiCode] = useState(ASCII_SAMPLES[0].code);
+  const [asciiTitle, setAsciiTitle] = useState(ASCII_SAMPLES[0].title);
+
   const [themeId, setThemeId] = useState('editorial');
   const [scale, setScale] = useState(2);
   const [transparentBg, setTransparentBg] = useState(false);
@@ -49,6 +57,11 @@ export default function App() {
   const copyTimerRef = useRef(null);
 
   const activeTheme = THEMES[themeId] || THEMES.editorial;
+  const code = mode === 'mermaid' ? mermaidCode : asciiCode;
+  const setCode = mode === 'mermaid' ? setMermaidCode : setAsciiCode;
+  const title = mode === 'mermaid' ? mermaidTitle : asciiTitle;
+  const setTitle = mode === 'mermaid' ? setMermaidTitle : setAsciiTitle;
+  const activeSamples = mode === 'mermaid' ? SAMPLES : ASCII_SAMPLES;
 
   const showToast = useCallback((message, type = 'info') => {
     setToast({ message, type });
@@ -56,7 +69,7 @@ export default function App() {
     toastTimerRef.current = setTimeout(() => setToast(null), 3200);
   }, []);
 
-  // Render Mermaid diagram with debounce
+  // Render Mermaid or ASCII Wireframe with debounce
   useEffect(() => {
     let cancelled = false;
 
@@ -65,6 +78,21 @@ export default function App() {
       if (!trimmed) {
         setSvgMarkup('');
         setError('');
+        return;
+      }
+
+      if (mode === 'ascii') {
+        try {
+          const svg = renderAsciiWireframeSvg(code, activeTheme);
+          if (!cancelled) {
+            setSvgMarkup(svg);
+            setError('');
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setError(err?.message || 'Không thể phân tích mã ASCII Wireframe.');
+          }
+        }
         return;
       }
 
@@ -108,13 +136,13 @@ export default function App() {
           setError(msg.split('\n').slice(0, 3).join('\n'));
         }
       }
-    }, 220);
+    }, mode === 'ascii' ? 120 : 220);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [code, activeTheme]);
+  }, [code, mode, activeTheme]);
 
   const getRenderedSvg = useCallback(() => {
     return previewContainerRef.current?.querySelector('svg') || null;
@@ -166,13 +194,13 @@ export default function App() {
           title,
           titleColor: activeTheme.ink,
         },
-        `${slugifyFilename(title)}.png`
+        `${slugifyFilename(title, mode === 'ascii' ? 'wireframe' : 'diagram')}.png`
       );
       showToast('Đã tải xuống file PNG.', 'success');
     } catch (err) {
       showToast(err?.message || 'Không thể tải PNG.', 'error');
     }
-  }, [getRenderedSvg, scale, transparentBg, activeTheme, title, showToast]);
+  }, [getRenderedSvg, scale, transparentBg, activeTheme, title, mode, showToast]);
 
   const handleDownloadSvg = useCallback(() => {
     const svgEl = getRenderedSvg();
@@ -182,24 +210,32 @@ export default function App() {
     }
 
     try {
-      downloadDiagramSvg(svgEl, `${slugifyFilename(title)}.svg`);
+      downloadDiagramSvg(
+        svgEl,
+        `${slugifyFilename(title, mode === 'ascii' ? 'wireframe' : 'diagram')}.svg`
+      );
       showToast('Đã tải xuống file SVG.', 'success');
     } catch (err) {
       showToast(err?.message || 'Không thể tải SVG.', 'error');
     }
-  }, [getRenderedSvg, title, showToast]);
+  }, [getRenderedSvg, title, mode, showToast]);
 
   const handlePasteCode = useCallback(async () => {
     try {
       const text = await navigator.clipboard.readText();
       if (text) {
         setCode(text);
-        showToast('Đã dán mã Mermaid từ clipboard.', 'info');
+        showToast(
+          mode === 'ascii'
+            ? 'Đã dán mã ASCII Wireframe từ clipboard.'
+            : 'Đã dán mã Mermaid từ clipboard.',
+          'info'
+        );
       }
     } catch {
       showToast('Hãy nhấn Ctrl+V trực tiếp vào ô nhập mã.', 'info');
     }
-  }, [showToast]);
+  }, [mode, setCode, showToast]);
 
   // Global keyboard shortcut: Ctrl+Shift+C / Cmd+Shift+C to Copy Image
   useEffect(() => {
@@ -226,9 +262,38 @@ export default function App() {
   return (
     <div className={`app-shell ${activeTheme.isDark ? 'is-dark' : ''}`} style={cssVars}>
       <header className="topbar">
-        <div className="brand">
-          <h1 className="brand-title">Diagram Studio</h1>
-          <span className="brand-badge">Editorial Mermaid</span>
+        <div className="brand-group">
+          <div className="brand">
+            <h1 className="brand-title">Diagram Studio</h1>
+            <span className="brand-badge">Editorial</span>
+          </div>
+
+          <div className="segmented mode-switcher" role="tablist" aria-label="Chế độ vẽ">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'mermaid'}
+              className={`seg-btn ${mode === 'mermaid' ? 'is-active' : ''}`}
+              onClick={() => {
+                setMode('mermaid');
+                setError('');
+              }}
+            >
+              Mermaid
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'ascii'}
+              className={`seg-btn ${mode === 'ascii' ? 'is-active' : ''}`}
+              onClick={() => {
+                setMode('ascii');
+                setError('');
+              }}
+            >
+              ASCII Wireframe
+            </button>
+          </div>
         </div>
 
         <div className="toolbar">
@@ -324,7 +389,7 @@ export default function App() {
       </header>
 
       <main className="workspace">
-        <section className="editor-pane" aria-label="Mermaid Code Editor">
+        <section className="editor-pane" aria-label="Diagram Code Editor">
           <div className="pane-section">
             <label className="field-label" htmlFor="diagram-title">
               Diagram Title <span className="field-hint">(tuỳ chọn — đi kèm khi Copy Image)</span>
@@ -333,7 +398,11 @@ export default function App() {
               id="diagram-title"
               type="text"
               className="title-input"
-              placeholder="Ví dụ: Kiến trúc hệ thống thanh toán..."
+              placeholder={
+                mode === 'ascii'
+                  ? 'Ví dụ: Màn hình Đăng nhập hệ thống...'
+                  : 'Ví dụ: Kiến trúc hệ thống thanh toán...'
+              }
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
@@ -342,7 +411,7 @@ export default function App() {
           <div className="samples-bar">
             <span className="samples-label">Mẫu nhanh:</span>
             <div className="samples-list">
-              {SAMPLES.map((sample) => (
+              {activeSamples.map((sample) => (
                 <button
                   key={sample.id}
                   type="button"
@@ -359,7 +428,9 @@ export default function App() {
           </div>
 
           <div className="editor-header">
-            <span className="field-label">Mermaid Syntax</span>
+            <span className="field-label">
+              {mode === 'ascii' ? 'ASCII Wireframe Text' : 'Mermaid Syntax'}
+            </span>
             <div className="editor-actions">
               <button
                 type="button"
@@ -386,9 +457,14 @@ export default function App() {
           </div>
 
           <textarea
-            className="code-textarea"
+            className={`code-textarea ${mode === 'ascii' ? 'is-ascii' : ''}`}
             spellCheck={false}
-            placeholder="Dán đoạn mã Mermaid của bạn vào đây (flowchart, sequenceDiagram, erDiagram, quadrantChart, gitGraph...)"
+            wrap={mode === 'ascii' ? 'off' : 'soft'}
+            placeholder={
+              mode === 'ascii'
+                ? 'Dán khung ASCII wireframe (+---+, |...|, [_____], [ BUTTON ], [ ] Checkbox, [ LOGO: ... ]) vào đây...'
+                : 'Dán đoạn mã Mermaid của bạn vào đây (flowchart, sequenceDiagram, erDiagram, quadrantChart, gitGraph...)'
+            }
             value={code}
             onChange={(e) => setCode(e.target.value)}
           />
@@ -420,9 +496,13 @@ export default function App() {
               </div>
             ) : (
               <div className="empty-state">
-                <p className="empty-title">Dán mã Mermaid ở cột bên trái</p>
+                <p className="empty-title">
+                  {mode === 'ascii'
+                    ? 'Dán mã ASCII Wireframe ở cột bên trái'
+                    : 'Dán mã Mermaid ở cột bên trái'}
+                </p>
                 <p className="empty-sub">
-                  Diagram sẽ hiển thị ngay lập tức — bấm <strong>Copy Image</strong> để dán trực tiếp
+                  Biểu đồ sẽ hiển thị ngay lập tức — bấm <strong>Copy Image</strong> để dán trực tiếp
                   vào Word hoặc Google Sheets.
                 </p>
               </div>

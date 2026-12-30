@@ -38,10 +38,23 @@ body,
   flex-wrap: wrap;
 }
 
+.brand-group {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
 .brand {
   display: flex;
   align-items: baseline;
   gap: 10px;
+}
+
+.mode-switcher .seg-btn {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  padding: 6px 12px;
 }
 
 .brand-title {
@@ -316,6 +329,13 @@ body,
   border: 1px solid var(--border);
   border-radius: 8px;
   tab-size: 2;
+}
+
+.code-textarea.is-ascii {
+  white-space: pre;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
 .code-textarea:focus {
